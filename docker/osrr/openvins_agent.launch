@@ -1,0 +1,13 @@
+<launch>
+  <!-- OpenVINS, monocular + IMU, one namespace per agent -->
+  <arg name="ag_n" default="0" />
+  <node name="ov$(arg ag_n)" pkg="ov_msckf" type="run_subscribe_msckf" output="screen" clear_params="true" required="true">
+    <param name="config_path" type="string" value="$(find ov_msckf)/../config/euroc_mav/estimator_config.yaml" />
+    <param name="verbosity" type="string" value="WARNING" />
+    <param name="use_stereo" type="bool" value="false" />
+    <param name="max_cameras" type="int" value="1" />
+    <!-- the topic names come from the kalibr files of the config: remap them -->
+    <remap from="/imu0" to="/imu$(arg ag_n)" />
+    <remap from="/cam0/image_raw" to="/cam0/image_raw$(arg ag_n)" />
+  </node>
+</launch>

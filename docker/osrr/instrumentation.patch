@@ -1,0 +1,132 @@
+diff --git a/covins_backend/src/covins_backend/optimization_be.cpp b/covins_backend/src/covins_backend/optimization_be.cpp
+index f9f7992..8ec0c83 100644
+--- a/covins_backend/src/covins_backend/optimization_be.cpp
++++ b/covins_backend/src/covins_backend/optimization_be.cpp
+@@ -21,6 +21,7 @@
+ * along with COVINS. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <cstdlib>
+ #include "covins_backend/optimization_be.hpp"
+ 
+ //C++
+@@ -924,7 +925,10 @@ auto Optimization::PoseGraphOptimization(
+ 
+         // For COVINS, Covariance Matrix will be Identity so instead we use the
+         // weights for the loop equal to the KF edges weights
+-        if (covins_params::placerec::type == "COVINS") {
++        // Set COVINS_FIXED_LOOP_WEIGHT=1 to use the same fixed weights with
++        // COVINS-G (ablation "Ours w/o Covariance" of the paper).
++        static const bool fixed_loop_weight = std::getenv("COVINS_FIXED_LOOP_WEIGHT") != nullptr;
++        if (covins_params::placerec::type == "COVINS" || fixed_loop_weight) {
+           sqrt_info_l = sqrt_info;
+         }
+ 
+diff --git a/covins_backend/src/covins_backend/placerec_be.cpp b/covins_backend/src/covins_backend/placerec_be.cpp
+index 273fd89..c3683ae 100644
+--- a/covins_backend/src/covins_backend/placerec_be.cpp
++++ b/covins_backend/src/covins_backend/placerec_be.cpp
+@@ -27,7 +27,10 @@
+ #include "covins_backend/placerec_be.hpp"
+ 
+ // C++
++#include <chrono>
++#include <iomanip>
+ #include <iostream>
++#include <sstream>
+ #include <mutex>
+ #include <eigen3/Eigen/Core>
+ 
+@@ -291,6 +294,17 @@ auto PlaceRecognition::CorrectLoop()->bool {
+ 
+     TransformType T_smatch_squery = kf_match_->GetPoseTsw() * mTsw.inverse();
+ 
++    {
++        const Eigen::Quaterniond stat_q(Eigen::Matrix3d(T_smatch_squery.block<3,3>(0,0)));
++        std::stringstream stat;
++        stat << std::fixed << std::setprecision(9) << "[stat] loop"
++             << " match=" << kf_match_->id_.second << ":" << kf_match_->timestamp_
++             << " query=" << kf_query_->id_.second << ":" << kf_query_->timestamp_
++             << " t=" << T_smatch_squery(0,3) << "," << T_smatch_squery(1,3) << "," << T_smatch_squery(2,3)
++             << " q_xyzw=" << stat_q.x() << "," << stat_q.y() << "," << stat_q.z() << "," << stat_q.w();
++        std::cout << stat.str() << std::endl;
++    }
++
+     int check_num_map;
+     MapPtr map_query = mapmanager_->CheckoutMapExclusiveOrWait(kf_query_->id_.second,check_num_map);
+ 
+@@ -516,7 +530,10 @@ auto PlaceRecognition::Run()->void {
+             bool detected = DetectLoop();
+             if(detected) {
+                 num_detected++;
++                const auto stat_t0 = std::chrono::steady_clock::now();
+                 bool found_se3 = ComputeSE3();
++                const double stat_ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-stat_t0).count();
++                std::cout << "[stat] loop_transform method=COVINS found=" << found_se3 << " ms=" << stat_ms << std::endl;
+                 if(found_se3) {
+                     this->CorrectLoop();
+                 }
+diff --git a/covins_backend/src/covins_backend/placerec_gen_be.cpp b/covins_backend/src/covins_backend/placerec_gen_be.cpp
+index 807263d..79f98f6 100644
+--- a/covins_backend/src/covins_backend/placerec_gen_be.cpp
++++ b/covins_backend/src/covins_backend/placerec_gen_be.cpp
+@@ -27,7 +27,10 @@
+ 
+ #include "covins_backend/placerec_gen_be.hpp"
+ // C++
++#include <chrono>
++#include <iomanip>
+ #include <iostream>
++#include <sstream>
+ #include <mutex>
+ #include <eigen3/Eigen/Core>
+ 
+@@ -209,6 +212,17 @@ auto PlaceRecognitionG::CorrectLoop()->bool {
+     
+     T_smatch_squery = kf_match_->GetPoseTsw() * mTsw.inverse();
+     
++    {
++        const Eigen::Quaterniond stat_q(Eigen::Matrix3d(T_smatch_squery.block<3,3>(0,0)));
++        std::stringstream stat;
++        stat << std::fixed << std::setprecision(9) << "[stat] loop"
++             << " match=" << kf_match_->id_.second << ":" << kf_match_->timestamp_
++             << " query=" << kf_query_->id_.second << ":" << kf_query_->timestamp_
++             << " t=" << T_smatch_squery(0,3) << "," << T_smatch_squery(1,3) << "," << T_smatch_squery(2,3)
++             << " q_xyzw=" << stat_q.x() << "," << stat_q.y() << "," << stat_q.z() << "," << stat_q.w();
++        std::cout << stat.str() << std::endl;
++    }
++
+     int check_num_map;
+     MapPtr map_query = mapmanager_->CheckoutMapExclusiveOrWait(kf_query_->id_.second,check_num_map);
+ 
+@@ -401,7 +415,10 @@ auto PlaceRecognitionG::Run()->void {
+             bool detected = DetectLoop();
+             if(detected) {
+                 num_detected++;
++                const auto stat_t0 = std::chrono::steady_clock::now();
+                 bool found_se3 = ComputeSE3();
++                const double stat_ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-stat_t0).count();
++                std::cout << "[stat] loop_transform method=COVINS_G found=" << found_se3 << " ms=" << stat_ms << std::endl;
+                 if(found_se3) {
+                     this->CorrectLoop();
+                 }
+diff --git a/orb_slam3/Examples/ROS/ORB_SLAM3/src/ros_mono_inertial.cc b/orb_slam3/Examples/ROS/ORB_SLAM3/src/ros_mono_inertial.cc
+index d1e2c96..17484c8 100644
+--- a/orb_slam3/Examples/ROS/ORB_SLAM3/src/ros_mono_inertial.cc
++++ b/orb_slam3/Examples/ROS/ORB_SLAM3/src/ros_mono_inertial.cc
+@@ -111,8 +111,15 @@ int main(int argc, char **argv)
+ void ImageGrabber::GrabImage(const sensor_msgs::ImageConstPtr &img_msg)
+ {
+   mBufMutex.lock();
++  static size_t stat_received = 0, stat_dropped = 0;
++  ++stat_received;
+   if (!img0Buf.empty())
++  {
+     img0Buf.pop();
++    ++stat_dropped;
++  }
++  if (stat_received % 100 == 0)
++    std::cout << "[stat] images received=" << stat_received << " dropped=" << stat_dropped << std::endl;
+   img0Buf.push(img_msg);
+   mBufMutex.unlock();
+ }
